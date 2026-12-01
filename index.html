@@ -96,6 +96,13 @@ ol{margin:6px 0 0 18px;padding:0;color:var(--mute);font-size:12.5px}
   <div class="msg" id="mCoin"></div>
 </div>
 
+<div class="card lock" id="cJan">
+  <h2>Akun baru tidak aktif</h2>
+  <p class="d">Akun yang dibuat lebih dari 1 jam lalu, belum verifikasi umur, dan belum memainkan game apa pun akan dihapus dari database. Pembersihan berjalan otomatis saat halaman ini atau portal dibuka oleh admin.</p>
+  <button id="bJan" type="button" style="width:100%">Bersihkan sekarang</button>
+  <div class="msg" id="mJan"></div>
+</div>
+
 <div class="card lock" id="cLog">
   <h2>Riwayat tindakan</h2>
   <div id="lLog"><span style="color:var(--mute);font-size:13px">Belum dimuat.</span></div>
@@ -144,8 +151,8 @@ async function check(){
   try{IS_ADMIN=(await db.ref('nexoria/admins/'+ME.uid).once('value')).val()===true;}
   catch(e){IS_ADMIN=false;say('mStat',errTxt(e),'bad');}
   const b=$('bAdm');b.textContent=IS_ADMIN?'Admin terdaftar':'Belum terdaftar sebagai admin';b.className='badge '+(IS_ADMIN?'ok':'no');
-  ['cCode','cCoin','cLog'].forEach(i=>$(i).classList.toggle('lock',!IS_ADMIN));
-  if(IS_ADMIN){loadCodes();loadLog();}
+  ['cCode','cCoin','cJan','cLog'].forEach(i=>$(i).classList.toggle('lock',!IS_ADMIN));
+  if(IS_ADMIN){loadCodes();loadLog();cleanup(true);}
 }
 
 async function logAct(a,d){
@@ -226,6 +233,30 @@ async function sendCoin(sign){
   }catch(e){say('mCoin',errTxt(e),'bad');}
   finally{bs.forEach(x=>x.disabled=false);}
 }
+
+/* ---- bersihkan akun baru tidak aktif ---- */
+const SAFE=/^(nexo_offi01|taherjs|her|admin_2|developer|fais_aja023|fais_aja922)$/;
+async function cleanup(silent){
+  if(!db||!IS_ADMIN)return;
+  const b=$('bJan');b.disabled=true;if(!silent)say('mJan','Memeriksa…');
+  try{
+    const off=+((await db.ref('.info/serverTimeOffset').once('value')).val())||0,now=Date.now()+off;
+    const v=(await db.ref('nexoria/newbies').once('value')).val()||{},ks=Object.keys(v);let del=0,wait=0;
+    for(const k of ks){
+      if(now-(+v[k]||0)<3600000){wait++;continue;}
+      const U={};U['nexoria/newbies/'+k]=null;
+      const [a,p,nm]=await Promise.all([db.ref('nexoria/users/'+k+'/age').once('value'),db.ref('nexoria/users/'+k+'/played').once('value'),db.ref('nexoria/users/'+k+'/name').once('value')]);
+      if(!SAFE.test(k)&&nm.exists()&&!a.exists()&&!p.exists()){
+        U['nexoria/users/'+k]=null;U['nexoria/secrets/'+k+'/pw']=null;U['nexoria/board/'+k]=null;U['nexoria/presence/'+k]=null;U['nexoria/sessions/'+k]=null;del++;
+      }
+      await db.ref().update(U);
+    }
+    say('mJan',del+' akun dihapus. '+wait+' akun baru masih menunggu (belum 1 jam).',del?'ok':'');
+    if(del)logAct('bersih',del+' akun');
+  }catch(e){say('mJan',errTxt(e),'bad');}
+  finally{b.disabled=false;}
+}
+$('bJan').onclick=()=>cleanup(false);
 
 /* ---- riwayat ---- */
 async function loadLog(){
